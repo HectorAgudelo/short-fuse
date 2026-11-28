@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ROUND_RESULT_DELAY_SECONDS } from "../src/core/config";
+import {
+  AI_CHARGE_DELAY_SECONDS,
+  AI_REVEAL_DELAY_SECONDS,
+  ROUND_RESULT_DELAY_SECONDS,
+} from "../src/core/config";
+import { advanceAiTurn, createAiTurnState } from "../src/core/ai";
 import {
   advanceRoundFlow,
   applyRoundResult,
@@ -7,7 +12,12 @@ import {
   startMatch,
 } from "../src/core/match";
 import { createRng } from "../src/core/rng";
-import { lockInPlayer, startRound } from "../src/core/round";
+import {
+  compareRoundTotals,
+  lockInPlayer,
+  startRound,
+  takePlayerCharge,
+} from "../src/core/round";
 
 describe("startMatch", () => {
   it("starts both fuses at 3 and the match not over", () => {
@@ -269,4 +279,133 @@ describe("advanceRoundFlow", () => {
     expect(round).toEqual(originalRound);
     expect(flow).toEqual(originalFlow);
   });
+
+  it("does not allow taking another charge after the player overloads", () => {
+    const overloadedRound = {
+      ...startRound(createRng(12345)),
+      code: 23,
+      playerTotal: 26,
+      isPlayerOverloaded: true,
+    };
+
+    expect(takePlayerCharge(overloadedRound)).toEqual(overloadedRound);
+  });
+
+  it("counts a player exact hit as a perfect defuse even when the AI overloads", () => {
+    const round = {
+      ...lockInPlayer(startRound(createRng(12345))),
+      code: 25,
+      playerTotal: 25,
+      aiTotal: 29,
+    };
+
+    expect(compareRoundTotals(round)).toEqual({
+      winner: "player",
+      isPerfectDefuse: true,
+    });
+  });
+
+  it("replays the exact same full match from start to finish for the same seed", () => {
+    const firstReplay = simulateFullMatch(4242);
+    const secondReplay = simulateFullMatch(4242);
+    const differentReplay = simulateFullMatch(9876);
+
+    expect(firstReplay).toEqual(secondReplay);
+    expect(firstReplay.rounds.length).toBeGreaterThanOrEqual(2);
+    expect(firstReplay).not.toEqual(differentReplay);
+  });
+
+  it("can end in both a player match win and a Rookie match win across seeds", () => {
+    const winners = new Set<string>();
+    for (let seed = 1; seed <= 25; seed += 1) {
+      const summary = simulateFullMatch(seed * 7919);
+      if (summary.winner !== null) {
+        winners.add(summary.winner);
+      }
+    }
+
+    expect(winners.has("player")).toBe(true);
+    expect(winners.has("ai")).toBe(true);
+  });
 });
+
+function simulateFullMatch(seed: number): {
+  winner: "player" | "ai" | null;
+  rounds: Array<{
+    code: number;
+    playerCharges: number[];
+    aiCharges: number[];
+    taunts: string[];
+    playerFuseAfter: number;
+    aiFuseAfter: number;
+  }>;
+} {
+  let match = startMatch();
+  let round = startRound(createRng(seed));
+  const rounds: Array<{
+    code: number;
+    playerCharges: number[];
+    aiCharges: number[];
+    taunts: string[];
+    playerFuseAfter: number;
+    aiFuseAfter: number;
+  }> = [];
+
+  while (!match.isMatchOver) {
+    while (!round.isPlayerOverloaded && round.code - round.playerTotal > 4) {
+      round = takePlayerCharge(round);
+    }
+
+    const taunts: string[] = [];
+    let aiTurn = createAiTurnState();
+    if (!round.isPlayerOverloaded) {
+      round = lockInPlayer(round);
+      const revealStep = advanceAiTurn(aiTurn, round, AI_REVEAL_DELAY_SECONDS);
+      round = revealStep.round;
+      aiTurn = revealStep.aiTurn;
+
+      while (!aiTurn.isTurnComplete) {
+        const chargeStep = advanceAiTurn(
+          aiTurn,
+          round,
+          AI_CHARGE_DELAY_SECONDS,
+        );
+        round = chargeStep.round;
+        aiTurn = chargeStep.aiTurn;
+        taunts.push(aiTurn.currentTaunt);
+      }
+    }
+
+    const resolved = advanceRoundFlow(
+      match,
+      round,
+      createRoundFlowState(),
+      aiTurn.isTurnComplete,
+      0.1,
+    );
+    match = resolved.match;
+    rounds.push({
+      code: round.code,
+      playerCharges: round.playerCharges,
+      aiCharges: round.aiCharges,
+      taunts,
+      playerFuseAfter: match.playerFuse,
+      aiFuseAfter: match.aiFuse,
+    });
+
+    const afterPause = advanceRoundFlow(
+      match,
+      resolved.round,
+      resolved.flow,
+      aiTurn.isTurnComplete,
+      ROUND_RESULT_DELAY_SECONDS,
+    );
+    match = afterPause.match;
+    round = afterPause.round;
+  }
+
+  return {
+    winner: match.matchWinner,
+    rounds,
+  };
+}

@@ -36,4 +36,4 @@ Do the tasks in order. Each task is one small pull request. Tick the box in the 
 
 ## Phase 5: Done check
 
-- [ ] **20 — Definition of done.** Go through the checklist in `GDD.md` and fix anything missing. Small fixes only; list anything bigger as a new task at the end of this file.
+- [x] **20 — Definition of done.** Go through the checklist in `GDD.md` and fix anything missing. Small fixes only; list anything bigger as a new task at the end of this file.
