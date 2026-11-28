@@ -74,7 +74,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   init(data?: GameSceneData): void {
-    this.matchSeed = data?.seed ?? INITIAL_SEED;
+    this.matchSeed = readUrlSeed() ?? data?.seed ?? INITIAL_SEED;
   }
 
   create(): void {
@@ -330,4 +330,16 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
   }
+}
+
+function readUrlSeed(): number | null {
+  const rawSeed = new URLSearchParams(window.location.search).get("seed");
+  if (rawSeed === null || rawSeed.trim() === "") {
+    return null;
+  }
+  const parsedSeed = Number(rawSeed);
+  if (!Number.isSafeInteger(parsedSeed)) {
+    return null;
+  }
+  return parsedSeed;
 }

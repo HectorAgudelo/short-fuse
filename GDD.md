@@ -128,9 +128,9 @@ How agents must work (branches, pull request size, code style, tests) is defined
 
 Version 1 is done when every box below is checked.
 
-- [ ] A full match plays from title screen to match-over screen in a desktop browser.
-- [ ] The same works in a phone browser with touch.
-- [ ] Every rule in Core rules, Winning the match and The AI opponent has a passing test.
-- [ ] The same seed always replays the exact same match.
-- [ ] `npm run build` finishes with no errors, and the browser console shows no errors during a match.
+- [x] A full match plays from title screen to match-over screen in a desktop browser.
+- [x] The same works in a phone browser with touch.
+- [x] Every rule in Core rules, Winning the match and The AI opponent has a passing test.
+- [x] The same seed always replays the exact same match.
+- [x] `npm run build` finishes with no errors, and the browser console shows no errors during a match.
 - [ ] Hector has played 10 full matches and has both won and lost.

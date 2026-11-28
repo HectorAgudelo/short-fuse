@@ -25,7 +25,10 @@ export function compareRoundTotals(state: RoundState): RoundResult {
   }
 
   if (state.aiTotal > state.code) {
-    return { winner: "player", isPerfectDefuse: false };
+    return {
+      winner: "player",
+      isPerfectDefuse: state.playerTotal === state.code,
+    };
   }
 
   const playerDistance = Math.abs(state.code - state.playerTotal);
@@ -86,7 +89,7 @@ export function lockInPlayer(state: RoundState): RoundState {
 
 // Adds a seeded charge to the player and records whether the new total overloads.
 export function takePlayerCharge(state: RoundState): RoundState {
-  if (state.turn !== "player") {
+  if (state.turn !== "player" || state.isPlayerOverloaded) {
     return state;
   }
 
