@@ -100,7 +100,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private renderRoundScreen(): void {
-    this.children.removeAll();
+    this.clearRoundScreen();
     this.drawBombCode(this.roundState.code);
     this.drawRoundResultBanner();
     this.roundDisplay = drawRoundPanels(
@@ -117,6 +117,16 @@ export class GameScene extends Phaser.Scene {
     );
     this.drawTimerBar();
     this.refreshTimerBar();
+  }
+
+  private clearRoundScreen(): void {
+    this.tweens.killAll();
+    const existingObjects = [...this.children.list];
+    for (const gameObject of existingObjects) {
+      gameObject.destroy();
+    }
+    this.roundDisplay = undefined;
+    this.timerBarFill = undefined;
   }
 
   private updateDecisionTimer(elapsedSeconds: number): void {
