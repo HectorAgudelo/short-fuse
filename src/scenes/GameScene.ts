@@ -54,6 +54,7 @@ const TIMER_WARNING_COLOR = 0xef4444;
 
 export class GameScene extends Phaser.Scene {
   private matchSeed: number = INITIAL_SEED;
+  private hasUsedUrlSeed: boolean = false;
   private matchState: MatchState;
   private roundState: RoundState;
   private decisionTimer: DecisionTimerState;
@@ -74,7 +75,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   init(data?: GameSceneData): void {
-    this.matchSeed = readUrlSeed() ?? data?.seed ?? INITIAL_SEED;
+    const initialUrlSeed = this.consumeInitialUrlSeed();
+    this.matchSeed = initialUrlSeed ?? data?.seed ?? INITIAL_SEED;
+  }
+
+  private consumeInitialUrlSeed(): number | null {
+    if (this.hasUsedUrlSeed) {
+      return null;
+    }
+    this.hasUsedUrlSeed = true;
+    return readUrlSeed();
   }
 
   create(): void {
