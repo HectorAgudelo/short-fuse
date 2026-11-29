@@ -25,6 +25,7 @@ export type AiTurnStep = {
   round: RoundState;
   aiTurn: AiTurnState;
   hasChanged: boolean;
+  leftoverSeconds: number;
 };
 
 // Checks whether Rookie is still far enough below the code to take a charge.
@@ -73,7 +74,7 @@ export function advanceAiTurn(
   elapsedSeconds: number,
 ): AiTurnStep {
   if (round.turn !== "ai" || aiTurn.isTurnComplete || elapsedSeconds <= 0) {
-    return { round, aiTurn, hasChanged: false };
+    return { round, aiTurn, hasChanged: false, leftoverSeconds: 0 };
   }
 
   const nextDelay = aiTurn.delayRemainingSeconds - elapsedSeconds;
@@ -82,43 +83,50 @@ export function advanceAiTurn(
       round,
       aiTurn: { ...aiTurn, delayRemainingSeconds: nextDelay },
       hasChanged: false,
+      leftoverSeconds: 0,
     };
   }
 
+  const leftoverSeconds = -nextDelay;
   if (!aiTurn.isHiddenChargeRevealed) {
-    return revealAiHiddenCharge(aiTurn, round);
+    return revealAiHiddenCharge(aiTurn, round, leftoverSeconds);
   }
 
-  return performNextAiCharge(aiTurn, round);
+  return performNextAiCharge(aiTurn, round, leftoverSeconds);
 }
 
 function revealAiHiddenCharge(
   aiTurn: AiTurnState,
   round: RoundState,
+  leftoverSeconds: number,
 ): AiTurnStep {
   const shouldContinue = shouldRookieTakeCharge(round.aiTotal, round.code);
+  const nextTiming = computeNextAiDelay(shouldContinue, leftoverSeconds);
 
   return {
     round,
     aiTurn: {
       ...aiTurn,
       isHiddenChargeRevealed: true,
-      delayRemainingSeconds: shouldContinue ? AI_CHARGE_DELAY_SECONDS : 0,
+      delayRemainingSeconds: nextTiming.delayRemainingSeconds,
       isTurnComplete: !shouldContinue,
     },
     hasChanged: true,
+    leftoverSeconds: nextTiming.leftoverSeconds,
   };
 }
 
 function performNextAiCharge(
   aiTurn: AiTurnState,
   round: RoundState,
+  leftoverSeconds: number,
 ): AiTurnStep {
   if (!shouldRookieTakeCharge(round.aiTotal, round.code)) {
     return {
       round,
       aiTurn: { ...aiTurn, delayRemainingSeconds: 0, isTurnComplete: true },
       hasChanged: false,
+      leftoverSeconds,
     };
   }
 
@@ -127,15 +135,37 @@ function performNextAiCharge(
     chargeStep.round.aiTotal,
     chargeStep.round.code,
   );
+  const nextTiming = computeNextAiDelay(shouldContinue, leftoverSeconds);
 
   return {
     round: chargeStep.round,
     aiTurn: {
       isHiddenChargeRevealed: true,
       currentTaunt: chargeStep.taunt,
-      delayRemainingSeconds: shouldContinue ? AI_CHARGE_DELAY_SECONDS : 0,
+      delayRemainingSeconds: nextTiming.delayRemainingSeconds,
       isTurnComplete: !shouldContinue,
     },
     hasChanged: true,
+    leftoverSeconds: nextTiming.leftoverSeconds,
+  };
+}
+
+function computeNextAiDelay(
+  shouldContinue: boolean,
+  leftoverSeconds: number,
+): { delayRemainingSeconds: number; leftoverSeconds: number } {
+  if (!shouldContinue) {
+    return { delayRemainingSeconds: 0, leftoverSeconds };
+  }
+
+  const delayRemainingSeconds = Math.max(
+    0,
+    AI_CHARGE_DELAY_SECONDS - leftoverSeconds,
+  );
+  const unusedLeftover = Math.max(0, leftoverSeconds - AI_CHARGE_DELAY_SECONDS);
+
+  return {
+    delayRemainingSeconds,
+    leftoverSeconds: unusedLeftover,
   };
 }

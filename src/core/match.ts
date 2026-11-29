@@ -33,6 +33,7 @@ export type RoundFlowStep = {
   round: RoundState;
   flow: RoundFlowState;
   outcome: RoundFlowOutcome;
+  leftoverSeconds: number;
 };
 
 // Creates a new match where both fuses are full.
@@ -99,16 +100,23 @@ export function advanceRoundFlow(
   flow: RoundFlowState,
   isAiTurnComplete: boolean,
   elapsedSeconds: number,
+  initialLeftoverSeconds = 0,
 ): RoundFlowStep {
   if (!flow.isShowingResult) {
     if (!round.isPlayerOverloaded && !isAiTurnComplete) {
-      return { match, round, flow, outcome: "playing" };
+      return { match, round, flow, outcome: "playing", leftoverSeconds: 0 };
     }
-    return resolveCompletedRound(match, round);
+    return resolveCompletedRound(match, round, initialLeftoverSeconds);
   }
 
   if (elapsedSeconds <= 0) {
-    return { match, round, flow, outcome: "showing-result" };
+    return {
+      match,
+      round,
+      flow,
+      outcome: "showing-result",
+      leftoverSeconds: 0,
+    };
   }
 
   const nextDelay = flow.delayRemainingSeconds - elapsedSeconds;
@@ -118,18 +126,29 @@ export function advanceRoundFlow(
       round,
       flow: { ...flow, delayRemainingSeconds: nextDelay },
       outcome: "showing-result",
+      leftoverSeconds: 0,
     };
   }
 
-  return finishResultPause(match, round, flow);
+  return finishResultPause(match, round, flow, -nextDelay);
 }
 
 function resolveCompletedRound(
   match: MatchState,
   round: RoundState,
+  initialLeftoverSeconds: number,
 ): RoundFlowStep {
   const result = compareRoundTotals(round);
   const updatedMatch = applyRoundResult(match, result);
+  const appliedLeftover = Math.max(0, initialLeftoverSeconds);
+  const delayRemainingSeconds = Math.max(
+    0,
+    ROUND_RESULT_DELAY_SECONDS - appliedLeftover,
+  );
+  const unusedLeftover = Math.max(
+    0,
+    appliedLeftover - ROUND_RESULT_DELAY_SECONDS,
+  );
 
   return {
     match: updatedMatch,
@@ -138,9 +157,10 @@ function resolveCompletedRound(
       isShowingResult: true,
       resultText: formatRoundResultText(round, result),
       roundWinner: result.winner,
-      delayRemainingSeconds: ROUND_RESULT_DELAY_SECONDS,
+      delayRemainingSeconds,
     },
     outcome: "round-resolved",
+    leftoverSeconds: unusedLeftover,
   };
 }
 
@@ -148,6 +168,7 @@ function finishResultPause(
   match: MatchState,
   round: RoundState,
   flow: RoundFlowState,
+  leftoverSeconds: number,
 ): RoundFlowStep {
   if (match.isMatchOver) {
     return {
@@ -155,6 +176,7 @@ function finishResultPause(
       round,
       flow: { ...flow, delayRemainingSeconds: 0 },
       outcome: "match-over",
+      leftoverSeconds,
     };
   }
 
@@ -163,6 +185,7 @@ function finishResultPause(
     round: startRound(round.rng),
     flow: createRoundFlowState(),
     outcome: "next-round",
+    leftoverSeconds,
   };
 }
 
