@@ -7,10 +7,10 @@ import type { RoundOutcomeCue, SoundCueType } from "../core/sound";
 
 const MUTE_REGISTRY_KEY = "isMuted";
 const PANEL_CENTER_X = 240;
-const PLAYER_PANEL_Y = 266;
-const AI_PANEL_Y = 462;
-const PLAYER_FUSE_Y = 326;
-const AI_FUSE_Y = 522;
+const AI_PANEL_Y = 210;
+const PLAYER_PANEL_Y = 496;
+const AI_FUSE_Y = 268;
+const PLAYER_FUSE_Y = 554;
 
 // Plays a synthesized sound cue via Web Audio unless the game is muted.
 export function playSoundCue(scene: Phaser.Scene, cue: SoundCueType): void {

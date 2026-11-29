@@ -5,156 +5,355 @@ import type { RoundState } from "../core/round";
 
 const PANEL_CENTER_X = 240;
 const PANEL_WIDTH = 424;
-const PANEL_HEIGHT = 176;
+const PANEL_HEIGHT = 168;
+const AI_PANEL_Y = 210;
+const PLAYER_PANEL_Y = 496;
+const PANEL_LABEL_OFFSET_Y = -62;
+const PANEL_TOTAL_OFFSET_Y = -22;
+const PANEL_CHARGES_OFFSET_Y = 18;
+const PANEL_FUSE_OFFSET_Y = 58;
+const CHARGES_WRAP_WIDTH = 396;
+
+const AI_TAUNT_Y = 318;
+const TURN_BANNER_Y = 372;
+
+const PLAYER_PANEL_FILL = 0x1e293b;
+const PLAYER_COLOR_HEX = 0x38bdf8;
+const PLAYER_DIM_BORDER_COLOR = 0x1d4ed8;
+const PLAYER_TEXT_COLOR = "#38bdf8";
+
+const AI_PANEL_FILL = 0x2b2127;
+const AI_COLOR_HEX = 0xfb923c;
+const AI_DIM_BORDER_COLOR = 0x9a3412;
+const AI_TEXT_COLOR = "#fb923c";
+
+const NEUTRAL_TEXT_COLOR = "#cbd5e1";
+const UNLIT_FUSE_COLOR = 0x3f4756;
+const FUSE_STROKE_COLOR = 0xffffff;
+const FUSE_LABEL_OFFSET_X = -85;
+const FUSE_FIRST_SEGMENT_OFFSET_X = -20;
+const FUSE_SEGMENT_STEP_X = 48;
+const FUSE_SEGMENT_WIDTH = 38;
+const FUSE_SEGMENT_HEIGHT = 18;
+
+const ACTIVE_BORDER_WIDTH = 4;
+const INACTIVE_BORDER_WIDTH = 2;
+const ACTIVE_PANEL_ALPHA = 1;
+const INACTIVE_PANEL_ALPHA = 0.45;
+
 const BUTTON_WIDTH = 204;
 const BUTTON_HEIGHT = 76;
-const BUTTON_Y = 652;
+const BUTTON_Y = 640;
+const TAKE_CHARGE_BUTTON_X = 130;
+const LOCK_IN_BUTTON_X = 350;
+const TAKE_CHARGE_COLOR = 0x2563eb;
+const LOCK_IN_COLOR = 0x16a34a;
+const BUTTON_STROKE_COLOR = 0xffffff;
+const BUTTON_TEXT_COLOR = "#ffffff";
+const ACTIVE_BUTTON_ALPHA = 1;
+const DISABLED_BUTTON_ALPHA = 0.35;
+
+type VisualElement = Phaser.GameObjects.Shape | Phaser.GameObjects.Text;
+
+type SidePanelDisplay = {
+  box: Phaser.GameObjects.Rectangle;
+  totalText: Phaser.GameObjects.Text;
+  chargesText: Phaser.GameObjects.Text;
+  elements: VisualElement[];
+};
+
+type SidePanelConfig = {
+  centerY: number;
+  title: string;
+  totalLabel: string;
+  chargesLabel: string;
+  fuseRemaining: number;
+  panelFill: number;
+  accentHex: number;
+  accentText: string;
+};
 
 export type RoundDisplay = {
-  playerTotalText: Phaser.GameObjects.Text;
-  playerChargesText: Phaser.GameObjects.Text;
-  aiTotalText: Phaser.GameObjects.Text;
-  aiChargesText: Phaser.GameObjects.Text;
+  playerPanel: SidePanelDisplay;
+  aiPanel: SidePanelDisplay;
   aiTauntText: Phaser.GameObjects.Text;
+  turnBannerText: Phaser.GameObjects.Text;
 };
+
+export type ActionButtonsDisplay = {
+  backgrounds: Phaser.GameObjects.Rectangle[];
+  labels: Phaser.GameObjects.Text[];
+};
+
 type AiDisplay = {
   chargesText: string;
   totalText: string;
 };
-// Draws both player panels stacked for portrait play and returns dynamic texts.
+
+// Draws Rookie on top, the turn banner in the middle, and the player at bottom.
 export function drawRoundPanels(
   scene: Phaser.Scene,
   round: RoundState,
   playerFuse: number,
   aiFuse: number,
 ): RoundDisplay {
-  const playerText = drawPlayerPanel(scene, round, playerFuse);
-  const aiText = drawAiPanel(scene, round, aiFuse);
+  const aiDisplay = formatAiDisplay(round, false);
+  const aiPanel = drawSidePanel(scene, {
+    centerY: AI_PANEL_Y,
+    title: "ROOKIE (AI)",
+    totalLabel: `Total: ${aiDisplay.totalText}`,
+    chargesLabel: `Charges: ${aiDisplay.chargesText}`,
+    fuseRemaining: aiFuse,
+    panelFill: AI_PANEL_FILL,
+    accentHex: AI_COLOR_HEX,
+    accentText: AI_TEXT_COLOR,
+  });
   const aiTauntText = drawAiTauntText(scene);
+  const turnBannerText = drawTurnBannerText(scene);
+  const playerPanel = drawSidePanel(scene, {
+    centerY: PLAYER_PANEL_Y,
+    title: "YOU",
+    totalLabel: `Total: ${round.playerTotal}`,
+    chargesLabel: `Charges: ${round.playerCharges.join(" + ")}`,
+    fuseRemaining: playerFuse,
+    panelFill: PLAYER_PANEL_FILL,
+    accentHex: PLAYER_COLOR_HEX,
+    accentText: PLAYER_TEXT_COLOR,
+  });
 
   return {
-    ...playerText,
-    ...aiText,
+    playerPanel,
+    aiPanel,
     aiTauntText,
+    turnBannerText,
   };
 }
-// Updates the panel text and AI taunt after a player or AI step.
+
+// Updates panel texts, turn banner, and active-side highlighting.
 export function updateRoundDisplay(
   display: RoundDisplay,
   round: RoundState,
   aiTurn: AiTurnState,
+  isShowingResult: boolean,
 ): void {
-  display.playerTotalText.setText(`Total: ${round.playerTotal}`);
-  display.playerChargesText.setText(
+  display.playerPanel.totalText.setText(`Total: ${round.playerTotal}`);
+  display.playerPanel.chargesText.setText(
     `Charges: ${round.playerCharges.join(" + ")}`,
   );
   const aiDisplay = formatAiDisplay(round, aiTurn.isHiddenChargeRevealed);
-  display.aiTotalText.setText(`Total: ${aiDisplay.totalText}`);
-  display.aiChargesText.setText(`Charges: ${aiDisplay.chargesText}`);
+  display.aiPanel.totalText.setText(`Total: ${aiDisplay.totalText}`);
+  display.aiPanel.chargesText.setText(`Charges: ${aiDisplay.chargesText}`);
   display.aiTauntText.setText(
     aiTurn.currentTaunt ? `"${aiTurn.currentTaunt}"` : "",
   );
+  applyTurnAppearance(display, round.turn, isShowingResult);
 }
-// Draws large touch-friendly action buttons and connects them to controls.
+
+// Draws large touch-friendly action buttons and returns them for state updates.
 export function drawActionButtons(
   scene: Phaser.Scene,
   onTakeCharge: () => void,
   onLockIn: () => void,
+): ActionButtonsDisplay {
+  const takeCharge = drawButton(
+    scene,
+    TAKE_CHARGE_BUTTON_X,
+    BUTTON_Y,
+    "Take charge",
+    TAKE_CHARGE_COLOR,
+    onTakeCharge,
+  );
+  const lockIn = drawButton(
+    scene,
+    LOCK_IN_BUTTON_X,
+    BUTTON_Y,
+    "Lock in",
+    LOCK_IN_COLOR,
+    onLockIn,
+  );
+
+  return {
+    backgrounds: [takeCharge.background, lockIn.background],
+    labels: [takeCharge.label, lockIn.label],
+  };
+}
+
+// Dims or restores the action buttons based on whether the player can act.
+export function updateActionButtons(
+  buttons: ActionButtonsDisplay,
+  isEnabled: boolean,
 ): void {
-  drawButton(scene, 130, BUTTON_Y, "Take charge", 0x2563eb, onTakeCharge);
-  drawButton(scene, 350, BUTTON_Y, "Lock in", 0x16a34a, onLockIn);
+  const alpha = isEnabled ? ACTIVE_BUTTON_ALPHA : DISABLED_BUTTON_ALPHA;
+  for (const background of buttons.backgrounds) {
+    background.setAlpha(alpha);
+    if (isEnabled) {
+      background.setInteractive({ useHandCursor: true });
+    } else {
+      background.disableInteractive();
+    }
+  }
+  for (const label of buttons.labels) {
+    label.setAlpha(alpha);
+  }
 }
-function drawPlayerPanel(
+
+function applyTurnAppearance(
+  display: RoundDisplay,
+  turn: RoundState["turn"],
+  isShowingResult: boolean,
+): void {
+  if (isShowingResult) {
+    display.turnBannerText.setText("");
+    stylePanelState(
+      display.playerPanel,
+      INACTIVE_BORDER_WIDTH,
+      PLAYER_COLOR_HEX,
+      ACTIVE_PANEL_ALPHA,
+    );
+    stylePanelState(
+      display.aiPanel,
+      INACTIVE_BORDER_WIDTH,
+      AI_COLOR_HEX,
+      ACTIVE_PANEL_ALPHA,
+    );
+    return;
+  }
+
+  if (turn === "player") {
+    display.turnBannerText.setText("YOUR TURN");
+    display.turnBannerText.setColor(PLAYER_TEXT_COLOR);
+    stylePanelState(
+      display.playerPanel,
+      ACTIVE_BORDER_WIDTH,
+      PLAYER_COLOR_HEX,
+      ACTIVE_PANEL_ALPHA,
+    );
+    stylePanelState(
+      display.aiPanel,
+      INACTIVE_BORDER_WIDTH,
+      AI_DIM_BORDER_COLOR,
+      INACTIVE_PANEL_ALPHA,
+    );
+    return;
+  }
+
+  display.turnBannerText.setText("ROOKIE'S TURN");
+  display.turnBannerText.setColor(AI_TEXT_COLOR);
+  stylePanelState(
+    display.aiPanel,
+    ACTIVE_BORDER_WIDTH,
+    AI_COLOR_HEX,
+    ACTIVE_PANEL_ALPHA,
+  );
+  stylePanelState(
+    display.playerPanel,
+    INACTIVE_BORDER_WIDTH,
+    PLAYER_DIM_BORDER_COLOR,
+    INACTIVE_PANEL_ALPHA,
+  );
+}
+
+function stylePanelState(
+  panel: SidePanelDisplay,
+  borderWidth: number,
+  borderColor: number,
+  alpha: number,
+): void {
+  panel.box.setStrokeStyle(borderWidth, borderColor);
+  for (const element of panel.elements) {
+    element.setAlpha(alpha);
+  }
+}
+
+function drawSidePanel(
   scene: Phaser.Scene,
-  round: RoundState,
-  fuseRemaining: number,
-): {
-  playerTotalText: Phaser.GameObjects.Text;
-  playerChargesText: Phaser.GameObjects.Text;
-} {
-  scene.add
-    .rectangle(PANEL_CENTER_X, 266, PANEL_WIDTH, PANEL_HEIGHT, 0x28303a)
-    .setStrokeStyle(2, 0x3b82f6);
-  scene.add
-    .text(PANEL_CENTER_X, 200, "YOU", {
+  config: SidePanelConfig,
+): SidePanelDisplay {
+  const box = scene.add
+    .rectangle(
+      PANEL_CENTER_X,
+      config.centerY,
+      PANEL_WIDTH,
+      PANEL_HEIGHT,
+      config.panelFill,
+    )
+    .setStrokeStyle(INACTIVE_BORDER_WIDTH, config.accentHex);
+  const titleText = scene.add
+    .text(PANEL_CENTER_X, config.centerY + PANEL_LABEL_OFFSET_Y, config.title, {
       fontFamily: "Arial",
       fontSize: "22px",
       fontStyle: "bold",
-      color: "#93c5fd",
+      color: config.accentText,
     })
     .setOrigin(0.5);
-  const playerTotalText = scene.add
-    .text(PANEL_CENTER_X, 242, `Total: ${round.playerTotal}`, {
-      fontFamily: "Arial",
-      fontSize: "32px",
-      fontStyle: "bold",
-      color: "#ffffff",
-    })
+  const totalText = scene.add
+    .text(
+      PANEL_CENTER_X,
+      config.centerY + PANEL_TOTAL_OFFSET_Y,
+      config.totalLabel,
+      {
+        fontFamily: "Arial",
+        fontSize: "32px",
+        fontStyle: "bold",
+        color: config.accentText,
+      },
+    )
     .setOrigin(0.5);
-  const playerChargesText = scene.add
-    .text(PANEL_CENTER_X, 284, `Charges: ${round.playerCharges.join(" + ")}`, {
-      fontFamily: "Arial",
-      fontSize: "20px",
-      color: "#cbd5e1",
-      align: "center",
-      wordWrap: { width: 396 },
-    })
+  const chargesText = scene.add
+    .text(
+      PANEL_CENTER_X,
+      config.centerY + PANEL_CHARGES_OFFSET_Y,
+      config.chargesLabel,
+      {
+        fontFamily: "Arial",
+        fontSize: "19px",
+        color: NEUTRAL_TEXT_COLOR,
+        align: "center",
+        wordWrap: { width: CHARGES_WRAP_WIDTH },
+      },
+    )
     .setOrigin(0.5);
-  drawFuseRow(scene, PANEL_CENTER_X, 326, fuseRemaining);
-  return { playerTotalText, playerChargesText };
+  const fuseElements = drawFuseRow(
+    scene,
+    PANEL_CENTER_X,
+    config.centerY + PANEL_FUSE_OFFSET_Y,
+    config.fuseRemaining,
+    config.accentHex,
+  );
+
+  return {
+    box,
+    totalText,
+    chargesText,
+    elements: [box, titleText, totalText, chargesText, ...fuseElements],
+  };
 }
-function drawAiPanel(
-  scene: Phaser.Scene,
-  round: RoundState,
-  fuseRemaining: number,
-): {
-  aiTotalText: Phaser.GameObjects.Text;
-  aiChargesText: Phaser.GameObjects.Text;
-} {
-  const aiDisplay = formatAiDisplay(round, false);
-  scene.add
-    .rectangle(PANEL_CENTER_X, 462, PANEL_WIDTH, PANEL_HEIGHT, 0x352932)
-    .setStrokeStyle(2, 0xf97316);
-  scene.add
-    .text(PANEL_CENTER_X, 396, "ROOKIE (AI)", {
-      fontFamily: "Arial",
-      fontSize: "22px",
-      fontStyle: "bold",
-      color: "#fdba74",
-    })
-    .setOrigin(0.5);
-  const aiTotalText = scene.add
-    .text(PANEL_CENTER_X, 438, `Total: ${aiDisplay.totalText}`, {
-      fontFamily: "Arial",
-      fontSize: "32px",
-      fontStyle: "bold",
-      color: "#ffffff",
-    })
-    .setOrigin(0.5);
-  const aiChargesText = scene.add
-    .text(PANEL_CENTER_X, 480, `Charges: ${aiDisplay.chargesText}`, {
-      fontFamily: "Arial",
-      fontSize: "20px",
-      color: "#cbd5e1",
-      align: "center",
-      wordWrap: { width: 396 },
-    })
-    .setOrigin(0.5);
-  drawFuseRow(scene, PANEL_CENTER_X, 522, fuseRemaining);
-  return { aiTotalText, aiChargesText };
-}
+
 function drawAiTauntText(scene: Phaser.Scene): Phaser.GameObjects.Text {
   return scene.add
-    .text(PANEL_CENTER_X, 580, "", {
+    .text(PANEL_CENTER_X, AI_TAUNT_Y, "", {
       fontFamily: "Arial",
-      fontSize: "20px",
+      fontSize: "19px",
       fontStyle: "italic",
-      color: "#fdba74",
+      color: AI_TEXT_COLOR,
       align: "center",
       wordWrap: { width: PANEL_WIDTH },
     })
     .setOrigin(0.5);
 }
+
+function drawTurnBannerText(scene: Phaser.Scene): Phaser.GameObjects.Text {
+  return scene.add
+    .text(PANEL_CENTER_X, TURN_BANNER_Y, "", {
+      fontFamily: "Arial",
+      fontSize: "28px",
+      fontStyle: "bold",
+      color: PLAYER_TEXT_COLOR,
+      align: "center",
+    })
+    .setOrigin(0.5);
+}
+
 function formatAiDisplay(
   round: RoundState,
   isHiddenChargeRevealed: boolean,
@@ -183,29 +382,44 @@ function formatAiDisplay(
     totalText,
   };
 }
+
 function drawFuseRow(
   scene: Phaser.Scene,
   centerX: number,
   centerY: number,
   fuseRemaining: number,
-): void {
-  scene.add
-    .text(centerX - 85, centerY, "Fuse:", {
+  litColor: number,
+): VisualElement[] {
+  const elements: VisualElement[] = [];
+  const fuseLabel = scene.add
+    .text(centerX + FUSE_LABEL_OFFSET_X, centerY, "Fuse:", {
       fontFamily: "Arial",
       fontSize: "18px",
-      color: "#cbd5e1",
+      color: NEUTRAL_TEXT_COLOR,
     })
     .setOrigin(0.5);
+  elements.push(fuseLabel);
 
   for (let index = 0; index < FUSE_SIZE; index += 1) {
     const isLit = index < fuseRemaining;
-    const fillColor = isLit ? 0xf59e0b : 0x3f4756;
-    const segmentX = centerX - 20 + index * 48;
-    scene.add
-      .rectangle(segmentX, centerY, 38, 18, fillColor)
-      .setStrokeStyle(2, 0xffffff);
+    const fillColor = isLit ? litColor : UNLIT_FUSE_COLOR;
+    const segmentX =
+      centerX + FUSE_FIRST_SEGMENT_OFFSET_X + index * FUSE_SEGMENT_STEP_X;
+    const segment = scene.add
+      .rectangle(
+        segmentX,
+        centerY,
+        FUSE_SEGMENT_WIDTH,
+        FUSE_SEGMENT_HEIGHT,
+        fillColor,
+      )
+      .setStrokeStyle(INACTIVE_BORDER_WIDTH, FUSE_STROKE_COLOR);
+    elements.push(segment);
   }
+
+  return elements;
 }
+
 function drawButton(
   scene: Phaser.Scene,
   centerX: number,
@@ -213,18 +427,23 @@ function drawButton(
   label: string,
   fillColor: number,
   onClick: () => void,
-): void {
-  scene.add
+): {
+  background: Phaser.GameObjects.Rectangle;
+  label: Phaser.GameObjects.Text;
+} {
+  const background = scene.add
     .rectangle(centerX, centerY, BUTTON_WIDTH, BUTTON_HEIGHT, fillColor)
-    .setStrokeStyle(2, 0xffffff)
+    .setStrokeStyle(INACTIVE_BORDER_WIDTH, BUTTON_STROKE_COLOR)
     .setInteractive({ useHandCursor: true })
     .on("pointerdown", onClick);
-  scene.add
+  const labelText = scene.add
     .text(centerX, centerY, label, {
       fontFamily: "Arial",
       fontSize: "24px",
       fontStyle: "bold",
-      color: "#ffffff",
+      color: BUTTON_TEXT_COLOR,
     })
     .setOrigin(0.5);
+
+  return { background, label: labelText };
 }

@@ -33,7 +33,9 @@ import { playRoundOutcomeFeedback, playSoundCue } from "./GameAudio";
 import {
   drawActionButtons,
   drawRoundPanels,
+  updateActionButtons,
   updateRoundDisplay,
+  type ActionButtonsDisplay,
   type RoundDisplay,
 } from "./GameSceneUi";
 
@@ -44,8 +46,18 @@ export type GameSceneData = {
 const INITIAL_SEED = 54321;
 const MILLISECONDS_PER_SECOND = 1000;
 const CENTER_X = 240;
+const BOMB_BOX_Y = 64;
+const BOMB_BOX_WIDTH = 220;
+const BOMB_BOX_HEIGHT = 92;
+const BOMB_LABEL_Y = 36;
+const BOMB_VALUE_Y = 78;
+const BOMB_BOX_FILL = 0x2c323d;
+const BOMB_ACCENT_HEX = 0xf59e0b;
+const BOMB_ACCENT_TEXT = "#f59e0b";
+const RESULT_BANNER_Y = 372;
+const RESULT_WRAP_WIDTH = 440;
 const TIMER_BAR_X = CENTER_X;
-const TIMER_BAR_Y = 726;
+const TIMER_BAR_Y = 712;
 const TIMER_BAR_WIDTH = 424;
 const TIMER_BAR_HEIGHT = 20;
 const TIMER_BAR_INSET = 2;
@@ -62,6 +74,7 @@ export class GameScene extends Phaser.Scene {
   private aiTurnState!: AiTurnState;
   private roundFlow!: RoundFlowState;
   private roundDisplay?: RoundDisplay;
+  private actionButtons?: ActionButtonsDisplay;
   private timerBarFill?: Phaser.GameObjects.Rectangle;
 
   constructor() {
@@ -114,12 +127,12 @@ export class GameScene extends Phaser.Scene {
       this.matchState.playerFuse,
       this.matchState.aiFuse,
     );
-    updateRoundDisplay(this.roundDisplay, this.roundState, this.aiTurnState);
-    drawActionButtons(
+    this.actionButtons = drawActionButtons(
       this,
       () => this.handleTakeCharge(),
       () => this.handleLockIn(),
     );
+    this.refreshRoundDisplay();
     this.drawTimerBar();
     this.refreshTimerBar();
   }
@@ -131,6 +144,7 @@ export class GameScene extends Phaser.Scene {
       gameObject.destroy();
     }
     this.roundDisplay = undefined;
+    this.actionButtons = undefined;
     this.timerBarFill = undefined;
   }
 
@@ -259,7 +273,19 @@ export class GameScene extends Phaser.Scene {
 
   private refreshRoundDisplay(): void {
     if (this.roundDisplay) {
-      updateRoundDisplay(this.roundDisplay, this.roundState, this.aiTurnState);
+      updateRoundDisplay(
+        this.roundDisplay,
+        this.roundState,
+        this.aiTurnState,
+        this.roundFlow.isShowingResult,
+      );
+    }
+    if (this.actionButtons) {
+      const canPlayerAct =
+        !this.roundFlow.isShowingResult &&
+        this.roundState.turn === "player" &&
+        !this.roundState.isPlayerOverloaded;
+      updateActionButtons(this.actionButtons, canPlayerAct);
     }
   }
 
@@ -274,13 +300,13 @@ export class GameScene extends Phaser.Scene {
       color = "#f87171";
     }
     this.add
-      .text(CENTER_X, 152, this.roundFlow.resultText, {
+      .text(CENTER_X, RESULT_BANNER_Y, this.roundFlow.resultText, {
         fontFamily: "Arial",
-        fontSize: "20px",
+        fontSize: "22px",
         fontStyle: "bold",
         color,
         align: "center",
-        wordWrap: { width: 440 },
+        wordWrap: { width: RESULT_WRAP_WIDTH },
       })
       .setOrigin(0.5);
   }
@@ -336,19 +362,25 @@ export class GameScene extends Phaser.Scene {
 
   private drawBombCode(code: number): void {
     this.add
-      .rectangle(CENTER_X, 74, 230, 100, 0x2c323d)
-      .setStrokeStyle(3, 0xf59e0b);
+      .rectangle(
+        CENTER_X,
+        BOMB_BOX_Y,
+        BOMB_BOX_WIDTH,
+        BOMB_BOX_HEIGHT,
+        BOMB_BOX_FILL,
+      )
+      .setStrokeStyle(3, BOMB_ACCENT_HEX);
     this.add
-      .text(CENTER_X, 44, "BOMB CODE", {
+      .text(CENTER_X, BOMB_LABEL_Y, "BOMB CODE", {
         fontFamily: "Arial",
-        fontSize: "18px",
-        color: "#f59e0b",
+        fontSize: "17px",
+        color: BOMB_ACCENT_TEXT,
       })
       .setOrigin(0.5);
     this.add
-      .text(CENTER_X, 88, String(code), {
+      .text(CENTER_X, BOMB_VALUE_Y, String(code), {
         fontFamily: "Arial",
-        fontSize: "46px",
+        fontSize: "44px",
         fontStyle: "bold",
         color: "#ffffff",
       })
