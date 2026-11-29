@@ -55,23 +55,17 @@ const TIMER_WARNING_COLOR = 0xef4444;
 export class GameScene extends Phaser.Scene {
   private matchSeed: number = INITIAL_SEED;
   private hasUsedUrlSeed: boolean = false;
-  private matchState: MatchState;
-  private roundState: RoundState;
-  private decisionTimer: DecisionTimerState;
-  private tickTimer: TickTimerState;
-  private aiTurnState: AiTurnState;
-  private roundFlow: RoundFlowState;
+  private matchState!: MatchState;
+  private roundState!: RoundState;
+  private decisionTimer!: DecisionTimerState;
+  private tickTimer!: TickTimerState;
+  private aiTurnState!: AiTurnState;
+  private roundFlow!: RoundFlowState;
   private roundDisplay?: RoundDisplay;
   private timerBarFill?: Phaser.GameObjects.Rectangle;
 
   constructor() {
     super({ key: "GameScene" });
-    this.matchState = startMatch();
-    this.roundState = startRound(createRng(INITIAL_SEED));
-    this.decisionTimer = createDecisionTimer();
-    this.tickTimer = createTickTimer(this.roundState);
-    this.aiTurnState = createAiTurnState();
-    this.roundFlow = createRoundFlowState();
   }
 
   init(data?: GameSceneData): void {
@@ -101,12 +95,13 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     const elapsedSeconds = deltaMs / MILLISECONDS_PER_SECOND;
+    let aiLeftoverSeconds = 0;
     if (!this.roundFlow.isShowingResult) {
       this.updateDecisionTimer(elapsedSeconds);
       this.updateTickSound(elapsedSeconds);
-      this.updateAiTurn(elapsedSeconds);
+      aiLeftoverSeconds = this.updateAiTurn(elapsedSeconds);
     }
-    this.updateRoundFlow(elapsedSeconds);
+    this.updateRoundFlow(elapsedSeconds, aiLeftoverSeconds);
   }
 
   private renderRoundScreen(): void {
@@ -166,7 +161,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private updateAiTurn(elapsedSeconds: number): void {
+  private updateAiTurn(elapsedSeconds: number): number {
     const previousAiCount = this.roundState.aiCharges.length;
     const step = advanceAiTurn(
       this.aiTurnState,
@@ -181,15 +176,20 @@ export class GameScene extends Phaser.Scene {
       }
       this.refreshRoundDisplay();
     }
+    return step.leftoverSeconds;
   }
 
-  private updateRoundFlow(elapsedSeconds: number): void {
+  private updateRoundFlow(
+    elapsedSeconds: number,
+    initialLeftoverSeconds: number,
+  ): void {
     const step = advanceRoundFlow(
       this.matchState,
       this.roundState,
       this.roundFlow,
       this.aiTurnState.isTurnComplete,
       elapsedSeconds,
+      initialLeftoverSeconds,
     );
     this.matchState = step.match;
     this.roundState = step.round;
@@ -204,6 +204,10 @@ export class GameScene extends Phaser.Scene {
       this.tickTimer = createTickTimer(this.roundState);
       this.aiTurnState = createAiTurnState();
       this.renderRoundScreen();
+      if (step.leftoverSeconds > 0) {
+        this.updateDecisionTimer(step.leftoverSeconds);
+        this.updateTickSound(step.leftoverSeconds);
+      }
     } else if (step.outcome === "match-over") {
       this.scene.start("MatchOverScene", {
         winner: this.matchState.matchWinner,

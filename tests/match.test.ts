@@ -10,6 +10,7 @@ import {
   applyRoundResult,
   createRoundFlowState,
   startMatch,
+  type RoundFlowState,
 } from "../src/core/match";
 import { createRng } from "../src/core/rng";
 import {
@@ -326,6 +327,58 @@ describe("advanceRoundFlow", () => {
 
     expect(winners.has("player")).toBe(true);
     expect(winners.has("ai")).toBe(true);
+  });
+
+  it("starts the result delay with leftover AI turn time already counted", () => {
+    const match = startMatch();
+    const round = {
+      ...lockInPlayer(startRound(createRng(12345))),
+      code: 25,
+      playerTotal: 24,
+      aiTotal: 21,
+    };
+
+    const step = advanceRoundFlow(
+      match,
+      round,
+      createRoundFlowState(),
+      true,
+      0.375,
+      0.125,
+    );
+
+    expect(step.outcome).toBe("round-resolved");
+    expect(step.flow.delayRemainingSeconds).toBe(
+      ROUND_RESULT_DELAY_SECONDS - 0.125,
+    );
+    expect(step.leftoverSeconds).toBe(0);
+  });
+
+  it("keeps leftover frame time when the result delay ends mid-frame", () => {
+    const match = startMatch();
+    const round = {
+      ...startRound(createRng(12345)),
+      code: 23,
+      playerTotal: 26,
+      isPlayerOverloaded: true,
+    };
+    const almostFinishedFlow: RoundFlowState = {
+      isShowingResult: true,
+      resultText: "Overload! Rookie wins the round",
+      roundWinner: "ai",
+      delayRemainingSeconds: 0.25,
+    };
+
+    const step = advanceRoundFlow(
+      { ...match, playerFuse: 2 },
+      round,
+      almostFinishedFlow,
+      false,
+      0.375,
+    );
+
+    expect(step.outcome).toBe("next-round");
+    expect(step.leftoverSeconds).toBe(0.125);
   });
 });
 

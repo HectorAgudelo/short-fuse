@@ -189,4 +189,65 @@ describe("advanceAiTurn", () => {
     expect(round).toEqual(originalRound);
     expect(aiTurn).toEqual(originalAiTurn);
   });
+
+  it("carries leftover time from the reveal pause into the next charge delay", () => {
+    const round = {
+      ...lockInPlayer(startRound(createRng(12345))),
+      code: 30,
+      aiCharges: [4, 5],
+      aiTotal: 9,
+    };
+    const nearlyDoneReveal = {
+      ...createAiTurnState(),
+      delayRemainingSeconds: 0.25,
+    };
+
+    const step = advanceAiTurn(nearlyDoneReveal, round, 0.375);
+
+    expect(step.hasChanged).toBe(true);
+    expect(step.aiTurn.isHiddenChargeRevealed).toBe(true);
+    expect(step.aiTurn.delayRemainingSeconds).toBe(
+      AI_CHARGE_DELAY_SECONDS - 0.125,
+    );
+    expect(step.leftoverSeconds).toBe(0);
+  });
+
+  it("carries leftover time between AI charges and returns leftover when finishing", () => {
+    const baseRound = lockInPlayer(startRound(createRng(54321)));
+    const round = {
+      ...baseRound,
+      code: 30,
+      aiCharges: [1, 1],
+      aiTotal: 2,
+    };
+    const waitingForFirstCharge = {
+      isHiddenChargeRevealed: true,
+      currentTaunt: "",
+      delayRemainingSeconds: 0.01,
+      isTurnComplete: false,
+    };
+
+    const firstChargeStep = advanceAiTurn(waitingForFirstCharge, round, 0.016);
+    expect(firstChargeStep.aiTurn.isTurnComplete).toBe(false);
+    expect(firstChargeStep.aiTurn.delayRemainingSeconds).toBe(0.994);
+    expect(firstChargeStep.leftoverSeconds).toBe(0);
+
+    const finalRound = {
+      ...baseRound,
+      code: 27,
+      aiCharges: [12, 10],
+      aiTotal: 22,
+    };
+    const waitingForFinalCharge = {
+      isHiddenChargeRevealed: true,
+      currentTaunt: "",
+      delayRemainingSeconds: 0.25,
+      isTurnComplete: false,
+    };
+
+    const finalStep = advanceAiTurn(waitingForFinalCharge, finalRound, 0.375);
+    expect(finalStep.aiTurn.isTurnComplete).toBe(true);
+    expect(finalStep.aiTurn.delayRemainingSeconds).toBe(0);
+    expect(finalStep.leftoverSeconds).toBe(0.125);
+  });
 });
