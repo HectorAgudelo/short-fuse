@@ -33,6 +33,8 @@ import { playRoundOutcomeFeedback, playSoundCue } from "./GameAudio";
 import {
   drawActionButtons,
   drawRoundPanels,
+  flashPanelBorder,
+  showSidePopup,
   updateActionButtons,
   updateRoundDisplay,
   type ActionButtonsDisplay,
@@ -41,6 +43,13 @@ import {
 
 export type GameSceneData = {
   seed?: number;
+};
+
+type PendingPopup = {
+  side: "player" | "ai";
+  text: string;
+  isReveal: boolean;
+  shouldFlash: boolean;
 };
 
 const INITIAL_SEED = 54321;
@@ -76,6 +85,7 @@ export class GameScene extends Phaser.Scene {
   private roundDisplay?: RoundDisplay;
   private actionButtons?: ActionButtonsDisplay;
   private timerBarFill?: Phaser.GameObjects.Rectangle;
+  private pendingPopups: PendingPopup[] = [];
 
   constructor() {
     super({ key: "GameScene" });
@@ -95,6 +105,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.pendingPopups = [];
     this.matchState = startMatch();
     this.roundState = startRound(createRng(this.matchSeed));
     this.decisionTimer = createDecisionTimer();
@@ -115,6 +126,7 @@ export class GameScene extends Phaser.Scene {
       aiLeftoverSeconds = this.updateAiTurn(elapsedSeconds);
     }
     this.updateRoundFlow(elapsedSeconds, aiLeftoverSeconds);
+    this.flushPendingPopups();
   }
 
   private renderRoundScreen(): void {
@@ -157,7 +169,7 @@ export class GameScene extends Phaser.Scene {
     this.decisionTimer = step.timer;
     if (step.hasExpired) {
       this.roundState = step.round;
-      this.shakeForLatestCharge(this.roundState.playerCharges);
+      this.queueChargeFeedback("player", this.roundState.playerCharges);
       this.refreshRoundDisplay();
     }
     this.refreshTimerBar();
@@ -176,6 +188,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateAiTurn(elapsedSeconds: number): number {
+    const wasRevealed = this.aiTurnState.isHiddenChargeRevealed;
     const previousAiCount = this.roundState.aiCharges.length;
     const step = advanceAiTurn(
       this.aiTurnState,
@@ -185,8 +198,11 @@ export class GameScene extends Phaser.Scene {
     this.aiTurnState = step.aiTurn;
     if (step.hasChanged) {
       this.roundState = step.round;
+      if (!wasRevealed && this.aiTurnState.isHiddenChargeRevealed) {
+        this.queueHiddenRevealPopup();
+      }
       if (this.roundState.aiCharges.length > previousAiCount) {
-        this.shakeForLatestCharge(this.roundState.aiCharges);
+        this.queueChargeFeedback("ai", this.roundState.aiCharges);
       }
       this.refreshRoundDisplay();
     }
@@ -214,6 +230,7 @@ export class GameScene extends Phaser.Scene {
       const cue = getRoundOutcomeCue(this.roundState, this.matchState);
       playRoundOutcomeFeedback(this, cue);
     } else if (step.outcome === "next-round") {
+      this.pendingPopups = [];
       this.decisionTimer = createDecisionTimer();
       this.tickTimer = createTickTimer(this.roundState);
       this.aiTurnState = createAiTurnState();
@@ -223,6 +240,7 @@ export class GameScene extends Phaser.Scene {
         this.updateTickSound(step.leftoverSeconds);
       }
     } else if (step.outcome === "match-over") {
+      this.pendingPopups = [];
       this.scene.start("MatchOverScene", {
         winner: this.matchState.matchWinner,
       });
@@ -238,23 +256,55 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.roundState = takePlayerCharge(this.roundState);
-    this.shakeForLatestCharge(this.roundState.playerCharges);
+    this.queueChargeFeedback("player", this.roundState.playerCharges);
     if (this.roundState.isPlayerOverloaded) {
       this.decisionTimer = stopDecisionTimer(this.decisionTimer);
     } else {
       this.decisionTimer = createDecisionTimer();
+      this.flushPendingPopups();
     }
     this.refreshRoundDisplay();
     this.refreshTimerBar();
   }
 
-  private shakeForLatestCharge(charges: number[]): void {
+  private queueChargeFeedback(side: "player" | "ai", charges: number[]): void {
     const latestCharge = charges[charges.length - 1];
     if (latestCharge === undefined) {
       return;
     }
     const shake = getChargeShake(latestCharge);
     this.cameras.main.shake(shake.durationMs, shake.intensity, true);
+    this.pendingPopups.push({
+      side,
+      text: `+${latestCharge}`,
+      isReveal: false,
+      shouldFlash: true,
+    });
+  }
+
+  private queueHiddenRevealPopup(): void {
+    const hiddenCharge =
+      this.roundState.aiCharges[this.roundState.aiHiddenChargeIndex];
+    if (hiddenCharge === undefined) {
+      return;
+    }
+    this.pendingPopups.push({
+      side: "ai",
+      text: `Reveals ${hiddenCharge}`,
+      isReveal: true,
+      shouldFlash: false,
+    });
+  }
+
+  private flushPendingPopups(): void {
+    const queued = this.pendingPopups;
+    this.pendingPopups = [];
+    for (const item of queued) {
+      showSidePopup(this, item.side, item.text, item.isReveal);
+      if (item.shouldFlash) {
+        flashPanelBorder(this, item.side);
+      }
+    }
   }
 
   private handleLockIn(): void {

@@ -13,8 +13,8 @@ export const NORMAL_LOSS_SEGMENTS = 1;
 export const PERFECT_DEFUSE_LOSS_SEGMENTS = 2;
 
 export const ROOKIE_STOP_DISTANCE = 4;
-export const AI_REVEAL_DELAY_SECONDS = 0.8;
-export const AI_CHARGE_DELAY_SECONDS = 1;
+export const AI_REVEAL_DELAY_SECONDS = 1.5;
+export const AI_CHARGE_DELAY_SECONDS = 1.5;
 export const ROUND_RESULT_DELAY_SECONDS = 2;
 
 export const SHAKE_MIN_INTENSITY = 0.004;

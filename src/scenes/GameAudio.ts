@@ -4,13 +4,15 @@ import {
   EXPLOSION_SHAKE_INTENSITY,
 } from "../core/config";
 import type { RoundOutcomeCue, SoundCueType } from "../core/sound";
+import {
+  AI_FUSE_Y,
+  AI_PANEL_Y,
+  PANEL_CENTER_X,
+  PLAYER_FUSE_Y,
+  PLAYER_PANEL_Y,
+} from "./GameSceneUi";
 
 const MUTE_REGISTRY_KEY = "isMuted";
-const PANEL_CENTER_X = 240;
-const AI_PANEL_Y = 210;
-const PLAYER_PANEL_Y = 496;
-const AI_FUSE_Y = 268;
-const PLAYER_FUSE_Y = 554;
 
 // Plays a synthesized sound cue via Web Audio unless the game is muted.
 export function playSoundCue(scene: Phaser.Scene, cue: SoundCueType): void {

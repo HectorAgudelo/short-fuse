@@ -3,15 +3,17 @@ import type { AiTurnState } from "../core/ai";
 import { FUSE_SIZE } from "../core/config";
 import type { RoundState } from "../core/round";
 
-const PANEL_CENTER_X = 240;
+export const PANEL_CENTER_X = 240;
 const PANEL_WIDTH = 424;
 const PANEL_HEIGHT = 168;
-const AI_PANEL_Y = 210;
-const PLAYER_PANEL_Y = 496;
+export const AI_PANEL_Y = 210;
+export const PLAYER_PANEL_Y = 496;
 const PANEL_LABEL_OFFSET_Y = -62;
 const PANEL_TOTAL_OFFSET_Y = -22;
 const PANEL_CHARGES_OFFSET_Y = 18;
 const PANEL_FUSE_OFFSET_Y = 58;
+export const AI_FUSE_Y = AI_PANEL_Y + PANEL_FUSE_OFFSET_Y;
+export const PLAYER_FUSE_Y = PLAYER_PANEL_Y + PANEL_FUSE_OFFSET_Y;
 const CHARGES_WRAP_WIDTH = 396;
 
 const AI_TAUNT_Y = 318;
@@ -52,6 +54,21 @@ const BUTTON_STROKE_COLOR = 0xffffff;
 const BUTTON_TEXT_COLOR = "#ffffff";
 const ACTIVE_BUTTON_ALPHA = 1;
 const DISABLED_BUTTON_ALPHA = 0.35;
+
+const POPUP_OFFSET_X = 136;
+const POPUP_CHARGE_FONT_SIZE = "30px";
+const POPUP_REVEAL_FONT_SIZE = "22px";
+const POPUP_STROKE_COLOR = "#0f172a";
+const POPUP_STROKE_WIDTH = 4;
+const POPUP_START_SCALE = 0.5;
+const POPUP_PEAK_SCALE = 1.18;
+const POPUP_POP_IN_MS = 130;
+const POPUP_FADE_OUT_MS = 620;
+const POPUP_FLOAT_OFFSET_Y = -32;
+
+const FLASH_BORDER_WIDTH = 6;
+const FLASH_BORDER_COLOR = 0xffffff;
+const FLASH_DURATION_MS = 360;
 
 type VisualElement = Phaser.GameObjects.Shape | Phaser.GameObjects.Text;
 
@@ -195,6 +212,83 @@ export function updateActionButtons(
   for (const label of buttons.labels) {
     label.setAlpha(alpha);
   }
+}
+
+// Shows a floating popup next to a side's total that pops in and fades out.
+export function showSidePopup(
+  scene: Phaser.Scene,
+  side: "player" | "ai",
+  text: string,
+  isReveal = false,
+): void {
+  const panelY = side === "player" ? PLAYER_PANEL_Y : AI_PANEL_Y;
+  const startY = panelY + PANEL_TOTAL_OFFSET_Y;
+  const color = side === "player" ? PLAYER_TEXT_COLOR : AI_TEXT_COLOR;
+  const fontSize = isReveal ? POPUP_REVEAL_FONT_SIZE : POPUP_CHARGE_FONT_SIZE;
+
+  const popup = scene.add
+    .text(PANEL_CENTER_X + POPUP_OFFSET_X, startY, text, {
+      fontFamily: "Arial",
+      fontSize,
+      fontStyle: "bold",
+      color,
+      stroke: POPUP_STROKE_COLOR,
+      strokeThickness: POPUP_STROKE_WIDTH,
+    })
+    .setOrigin(0.5)
+    .setScale(POPUP_START_SCALE);
+
+  animateSidePopup(scene, popup, startY);
+}
+
+// Briefly flashes a bright border over the panel that received a charge.
+export function flashPanelBorder(
+  scene: Phaser.Scene,
+  side: "player" | "ai",
+): void {
+  const panelY = side === "player" ? PLAYER_PANEL_Y : AI_PANEL_Y;
+  const flashBox = scene.add
+    .rectangle(PANEL_CENTER_X, panelY, PANEL_WIDTH, PANEL_HEIGHT)
+    .setStrokeStyle(FLASH_BORDER_WIDTH, FLASH_BORDER_COLOR);
+
+  scene.tweens.add({
+    targets: flashBox,
+    alpha: 0,
+    duration: FLASH_DURATION_MS,
+    ease: "Quad.easeOut",
+    onComplete: () => {
+      if (flashBox.scene) {
+        flashBox.destroy();
+      }
+    },
+  });
+}
+
+function animateSidePopup(
+  scene: Phaser.Scene,
+  popup: Phaser.GameObjects.Text,
+  startY: number,
+): void {
+  scene.tweens.add({
+    targets: popup,
+    scale: POPUP_PEAK_SCALE,
+    duration: POPUP_POP_IN_MS,
+    ease: "Back.easeOut",
+  });
+  scene.tweens.add({
+    targets: popup,
+    y: startY + POPUP_FLOAT_OFFSET_Y,
+    scale: 1,
+    alpha: 0,
+    delay: POPUP_POP_IN_MS,
+    duration: POPUP_FADE_OUT_MS,
+    ease: "Quad.easeOut",
+    onComplete: () => {
+      if (popup.scene) {
+        popup.destroy();
+      }
+    },
+  });
 }
 
 function applyTurnAppearance(
