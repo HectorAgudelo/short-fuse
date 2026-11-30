@@ -2,15 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   AI_CHARGE_DELAY_SECONDS,
   AI_REVEAL_DELAY_SECONDS,
-  ROUND_RESULT_DELAY_SECONDS,
 } from "../src/core/config";
 import { advanceAiTurn, createAiTurnState } from "../src/core/ai";
 import {
   advanceRoundFlow,
   applyRoundResult,
+  continueAfterResult,
   createRoundFlowState,
   startMatch,
-  type RoundFlowState,
 } from "../src/core/match";
 import { createRng } from "../src/core/rng";
 import {
@@ -121,35 +120,32 @@ describe("advanceRoundFlow", () => {
     const round = startRound(createRng(12345));
     const flow = createRoundFlowState();
 
-    const step = advanceRoundFlow(match, round, flow, false, 1);
+    const step = advanceRoundFlow(match, round, flow, false);
 
     expect(step.outcome).toBe("playing");
     expect(step.match).toEqual(match);
     expect(step.flow.isShowingResult).toBe(false);
   });
 
-  it("resolves immediately on player overload by burning one segment and showing the result", () => {
+  it("resolves immediately on player overload by burning one segment and showing the summary", () => {
     const match = startMatch();
     const round = {
       ...startRound(createRng(12345)),
       code: 23,
       playerTotal: 26,
+      aiTotal: 15,
       isPlayerOverloaded: true,
     };
 
-    const step = advanceRoundFlow(
-      match,
-      round,
-      createRoundFlowState(),
-      false,
-      0.1,
-    );
+    const step = advanceRoundFlow(match, round, createRoundFlowState(), false);
 
     expect(step.outcome).toBe("round-resolved");
     expect(step.match.playerFuse).toBe(2);
     expect(step.match.aiFuse).toBe(3);
     expect(step.flow.isShowingResult).toBe(true);
     expect(step.flow.resultText).toContain("Rookie wins");
+    expect(step.flow.totalsText).toBe("You 26 · Rookie 15 · Code 23");
+    expect(step.flow.fuseText).toBe("You lose 1 fuse segment");
   });
 
   it("resolves when the AI turn finishes and burns two AI segments on a perfect defuse", () => {
@@ -161,21 +157,34 @@ describe("advanceRoundFlow", () => {
       aiTotal: 22,
     };
 
-    const step = advanceRoundFlow(
-      match,
-      round,
-      createRoundFlowState(),
-      true,
-      0.1,
-    );
+    const step = advanceRoundFlow(match, round, createRoundFlowState(), true);
 
     expect(step.outcome).toBe("round-resolved");
     expect(step.match.aiFuse).toBe(1);
     expect(step.match.playerFuse).toBe(3);
     expect(step.flow.resultText).toContain("Perfect defuse");
+    expect(step.flow.totalsText).toBe("You 25 · Rookie 22 · Code 25");
+    expect(step.flow.fuseText).toBe("Perfect defuse! Rookie loses 2");
   });
 
-  it("shows a tie result without burning fuses", () => {
+  it("resolves a normal player win and reports Rookie losing 1 fuse segment", () => {
+    const match = startMatch();
+    const round = {
+      ...lockInPlayer(startRound(createRng(12345))),
+      code: 26,
+      playerTotal: 24,
+      aiTotal: 27,
+    };
+
+    const step = advanceRoundFlow(match, round, createRoundFlowState(), true);
+
+    expect(step.outcome).toBe("round-resolved");
+    expect(step.match.aiFuse).toBe(2);
+    expect(step.flow.totalsText).toBe("You 24 · Rookie 27 · Code 26");
+    expect(step.flow.fuseText).toBe("Rookie loses 1 fuse segment");
+  });
+
+  it("shows a tie summary without burning fuses", () => {
     const match = startMatch();
     const round = {
       ...lockInPlayer(startRound(createRng(12345))),
@@ -184,20 +193,16 @@ describe("advanceRoundFlow", () => {
       aiTotal: 21,
     };
 
-    const step = advanceRoundFlow(
-      match,
-      round,
-      createRoundFlowState(),
-      true,
-      0.1,
-    );
+    const step = advanceRoundFlow(match, round, createRoundFlowState(), true);
 
     expect(step.outcome).toBe("round-resolved");
     expect(step.match).toEqual(match);
     expect(step.flow.resultText).toContain("Tie");
+    expect(step.flow.totalsText).toBe("You 21 · Rookie 21 · Code 25");
+    expect(step.flow.fuseText).toBe("Tie: no fuse burned");
   });
 
-  it("starts the next round from the current RNG after the result delay when fuses remain", () => {
+  it("stays in showing-result with no automatic countdown after resolving", () => {
     const match = startMatch();
     const round = {
       ...startRound(createRng(12345)),
@@ -210,57 +215,19 @@ describe("advanceRoundFlow", () => {
       round,
       createRoundFlowState(),
       false,
-      0.1,
     );
 
-    const midPause = advanceRoundFlow(
+    const nextTick = advanceRoundFlow(
       resolved.match,
       resolved.round,
       resolved.flow,
       false,
-      ROUND_RESULT_DELAY_SECONDS / 2,
     );
-    expect(midPause.outcome).toBe("showing-result");
 
-    const nextRoundStep = advanceRoundFlow(
-      midPause.match,
-      midPause.round,
-      midPause.flow,
-      false,
-      ROUND_RESULT_DELAY_SECONDS / 2,
-    );
-    expect(nextRoundStep.outcome).toBe("next-round");
-    expect(nextRoundStep.round).toEqual(startRound(round.rng));
-    expect(nextRoundStep.flow.isShowingResult).toBe(false);
-  });
-
-  it("signals match over after the result delay when a fuse reaches 0", () => {
-    const match = { ...startMatch(), playerFuse: 1 };
-    const round = {
-      ...startRound(createRng(12345)),
-      code: 23,
-      playerTotal: 26,
-      isPlayerOverloaded: true,
-    };
-    const resolved = advanceRoundFlow(
-      match,
-      round,
-      createRoundFlowState(),
-      false,
-      0.1,
-    );
-    expect(resolved.match.playerFuse).toBe(0);
-    expect(resolved.match.isMatchOver).toBe(true);
-
-    const finished = advanceRoundFlow(
-      resolved.match,
-      resolved.round,
-      resolved.flow,
-      false,
-      ROUND_RESULT_DELAY_SECONDS,
-    );
-    expect(finished.outcome).toBe("match-over");
-    expect(finished.match.matchWinner).toBe("ai");
+    expect(nextTick.outcome).toBe("showing-result");
+    expect(nextTick.match).toEqual(resolved.match);
+    expect(nextTick.round).toEqual(resolved.round);
+    expect(nextTick.flow).toEqual(resolved.flow);
   });
 
   it("does not mutate the match, round, or flow state", () => {
@@ -274,7 +241,7 @@ describe("advanceRoundFlow", () => {
     const originalRound = structuredClone(round);
     const originalFlow = structuredClone(flow);
 
-    advanceRoundFlow(match, round, flow, false, 0.5);
+    advanceRoundFlow(match, round, flow, false);
 
     expect(match).toEqual(originalMatch);
     expect(round).toEqual(originalRound);
@@ -328,33 +295,10 @@ describe("advanceRoundFlow", () => {
     expect(winners.has("player")).toBe(true);
     expect(winners.has("ai")).toBe(true);
   });
+});
 
-  it("starts the result delay with leftover AI turn time already counted", () => {
-    const match = startMatch();
-    const round = {
-      ...lockInPlayer(startRound(createRng(12345))),
-      code: 25,
-      playerTotal: 24,
-      aiTotal: 21,
-    };
-
-    const step = advanceRoundFlow(
-      match,
-      round,
-      createRoundFlowState(),
-      true,
-      0.375,
-      0.125,
-    );
-
-    expect(step.outcome).toBe("round-resolved");
-    expect(step.flow.delayRemainingSeconds).toBe(
-      ROUND_RESULT_DELAY_SECONDS - 0.125,
-    );
-    expect(step.leftoverSeconds).toBe(0);
-  });
-
-  it("keeps leftover frame time when the result delay ends mid-frame", () => {
+describe("continueAfterResult", () => {
+  it("starts the next round from the current RNG when fuses remain", () => {
     const match = startMatch();
     const round = {
       ...startRound(createRng(12345)),
@@ -362,23 +306,80 @@ describe("advanceRoundFlow", () => {
       playerTotal: 26,
       isPlayerOverloaded: true,
     };
-    const almostFinishedFlow: RoundFlowState = {
-      isShowingResult: true,
-      resultText: "Overload! Rookie wins the round",
-      roundWinner: "ai",
-      delayRemainingSeconds: 0.25,
-    };
-
-    const step = advanceRoundFlow(
-      { ...match, playerFuse: 2 },
+    const resolved = advanceRoundFlow(
+      match,
       round,
-      almostFinishedFlow,
+      createRoundFlowState(),
       false,
-      0.375,
     );
 
-    expect(step.outcome).toBe("next-round");
-    expect(step.leftoverSeconds).toBe(0.125);
+    const nextStep = continueAfterResult(
+      resolved.match,
+      resolved.round,
+      resolved.flow,
+    );
+
+    expect(nextStep.outcome).toBe("next-round");
+    expect(nextStep.round).toEqual(startRound(round.rng));
+    expect(nextStep.flow.isShowingResult).toBe(false);
+    expect(nextStep.flow.resultText).toBe("");
+  });
+
+  it("signals match over when a fuse reaches 0", () => {
+    const match = { ...startMatch(), playerFuse: 1 };
+    const round = {
+      ...startRound(createRng(12345)),
+      code: 26,
+      playerTotal: 24,
+      aiTotal: 26,
+    };
+    const resolved = advanceRoundFlow(
+      match,
+      round,
+      createRoundFlowState(),
+      true,
+    );
+    expect(resolved.match.playerFuse).toBe(0);
+    expect(resolved.match.isMatchOver).toBe(true);
+    expect(resolved.flow.fuseText).toBe("Perfect defuse! You lose 2");
+
+    const finished = continueAfterResult(
+      resolved.match,
+      resolved.round,
+      resolved.flow,
+    );
+
+    expect(finished.outcome).toBe("match-over");
+    expect(finished.match.matchWinner).toBe("ai");
+  });
+
+  it("stays playing if called before a round result is showing", () => {
+    const match = startMatch();
+    const round = startRound(createRng(12345));
+    const flow = createRoundFlowState();
+
+    const step = continueAfterResult(match, round, flow);
+
+    expect(step.outcome).toBe("playing");
+    expect(step.round).toEqual(round);
+  });
+
+  it("does not mutate the match, round, or flow state", () => {
+    const resolved = advanceRoundFlow(
+      startMatch(),
+      { ...startRound(createRng(12345)), isPlayerOverloaded: true },
+      createRoundFlowState(),
+      false,
+    );
+    const originalMatch = structuredClone(resolved.match);
+    const originalRound = structuredClone(resolved.round);
+    const originalFlow = structuredClone(resolved.flow);
+
+    continueAfterResult(resolved.match, resolved.round, resolved.flow);
+
+    expect(resolved.match).toEqual(originalMatch);
+    expect(resolved.round).toEqual(originalRound);
+    expect(resolved.flow).toEqual(originalFlow);
   });
 });
 
@@ -434,7 +435,6 @@ function simulateFullMatch(seed: number): {
       round,
       createRoundFlowState(),
       aiTurn.isTurnComplete,
-      0.1,
     );
     match = resolved.match;
     rounds.push({
@@ -446,15 +446,9 @@ function simulateFullMatch(seed: number): {
       aiFuseAfter: match.aiFuse,
     });
 
-    const afterPause = advanceRoundFlow(
-      match,
-      resolved.round,
-      resolved.flow,
-      aiTurn.isTurnComplete,
-      ROUND_RESULT_DELAY_SECONDS,
-    );
-    match = afterPause.match;
-    round = afterPause.round;
+    const continued = continueAfterResult(match, resolved.round, resolved.flow);
+    match = continued.match;
+    round = continued.round;
   }
 
   return {

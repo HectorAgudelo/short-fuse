@@ -2,7 +2,6 @@ import {
   FUSE_SIZE,
   NORMAL_LOSS_SEGMENTS,
   PERFECT_DEFUSE_LOSS_SEGMENTS,
-  ROUND_RESULT_DELAY_SECONDS,
 } from "./config";
 import {
   compareRoundTotals,
@@ -24,8 +23,9 @@ export type RoundFlowOutcome =
 export type RoundFlowState = {
   isShowingResult: boolean;
   resultText: string;
+  totalsText: string;
+  fuseText: string;
   roundWinner: "player" | "ai" | "tie" | null;
-  delayRemainingSeconds: number;
 };
 
 export type RoundFlowStep = {
@@ -33,7 +33,6 @@ export type RoundFlowStep = {
   round: RoundState;
   flow: RoundFlowState;
   outcome: RoundFlowOutcome;
-  leftoverSeconds: number;
 };
 
 // Creates a new match where both fuses are full.
@@ -51,8 +50,9 @@ export function createRoundFlowState(): RoundFlowState {
   return {
     isShowingResult: false,
     resultText: "",
+    totalsText: "",
+    fuseText: "",
     roundWinner: null,
-    delayRemainingSeconds: 0,
   };
 }
 
@@ -93,91 +93,36 @@ export function applyRoundResult(
   };
 }
 
-// Resolves finished rounds, pauses to show results, then advances the match.
+// Resolves finished rounds into the summary state and holds until continued.
 export function advanceRoundFlow(
   match: MatchState,
   round: RoundState,
   flow: RoundFlowState,
   isAiTurnComplete: boolean,
-  elapsedSeconds: number,
-  initialLeftoverSeconds = 0,
 ): RoundFlowStep {
-  if (!flow.isShowingResult) {
-    if (!round.isPlayerOverloaded && !isAiTurnComplete) {
-      return { match, round, flow, outcome: "playing", leftoverSeconds: 0 };
-    }
-    return resolveCompletedRound(match, round, initialLeftoverSeconds);
+  if (flow.isShowingResult) {
+    return { match, round, flow, outcome: "showing-result" };
   }
 
-  if (elapsedSeconds <= 0) {
-    return {
-      match,
-      round,
-      flow,
-      outcome: "showing-result",
-      leftoverSeconds: 0,
-    };
+  if (!round.isPlayerOverloaded && !isAiTurnComplete) {
+    return { match, round, flow, outcome: "playing" };
   }
 
-  const nextDelay = flow.delayRemainingSeconds - elapsedSeconds;
-  if (nextDelay > 0) {
-    return {
-      match,
-      round,
-      flow: { ...flow, delayRemainingSeconds: nextDelay },
-      outcome: "showing-result",
-      leftoverSeconds: 0,
-    };
-  }
-
-  return finishResultPause(match, round, flow, -nextDelay);
+  return resolveCompletedRound(match, round);
 }
 
-function resolveCompletedRound(
-  match: MatchState,
-  round: RoundState,
-  initialLeftoverSeconds: number,
-): RoundFlowStep {
-  const result = compareRoundTotals(round);
-  const updatedMatch = applyRoundResult(match, result);
-  const appliedLeftover = Math.max(0, initialLeftoverSeconds);
-  const delayRemainingSeconds = Math.max(
-    0,
-    ROUND_RESULT_DELAY_SECONDS - appliedLeftover,
-  );
-  const unusedLeftover = Math.max(
-    0,
-    appliedLeftover - ROUND_RESULT_DELAY_SECONDS,
-  );
-
-  return {
-    match: updatedMatch,
-    round,
-    flow: {
-      isShowingResult: true,
-      resultText: formatRoundResultText(round, result),
-      roundWinner: result.winner,
-      delayRemainingSeconds,
-    },
-    outcome: "round-resolved",
-    leftoverSeconds: unusedLeftover,
-  };
-}
-
-function finishResultPause(
+// Advances from the round summary to the next round or the match-over outcome.
+export function continueAfterResult(
   match: MatchState,
   round: RoundState,
   flow: RoundFlowState,
-  leftoverSeconds: number,
 ): RoundFlowStep {
+  if (!flow.isShowingResult) {
+    return { match, round, flow, outcome: "playing" };
+  }
+
   if (match.isMatchOver) {
-    return {
-      match,
-      round,
-      flow: { ...flow, delayRemainingSeconds: 0 },
-      outcome: "match-over",
-      leftoverSeconds,
-    };
+    return { match, round, flow, outcome: "match-over" };
   }
 
   return {
@@ -185,8 +130,46 @@ function finishResultPause(
     round: startRound(round.rng),
     flow: createRoundFlowState(),
     outcome: "next-round",
-    leftoverSeconds,
   };
+}
+
+function resolveCompletedRound(
+  match: MatchState,
+  round: RoundState,
+): RoundFlowStep {
+  const result = compareRoundTotals(round);
+  const updatedMatch = applyRoundResult(match, result);
+
+  return {
+    match: updatedMatch,
+    round,
+    flow: {
+      isShowingResult: true,
+      resultText: formatRoundResultText(round, result),
+      totalsText: `You ${round.playerTotal} · Rookie ${round.aiTotal} · Code ${round.code}`,
+      fuseText: formatFuseSummaryText(result),
+      roundWinner: result.winner,
+    },
+    outcome: "round-resolved",
+  };
+}
+
+function formatFuseSummaryText(result: RoundResult): string {
+  if (result.winner === "tie") {
+    return "Tie: no fuse burned";
+  }
+
+  if (result.isPerfectDefuse) {
+    if (result.winner === "player") {
+      return `Perfect defuse! Rookie loses ${PERFECT_DEFUSE_LOSS_SEGMENTS}`;
+    }
+    return `Perfect defuse! You lose ${PERFECT_DEFUSE_LOSS_SEGMENTS}`;
+  }
+
+  if (result.winner === "player") {
+    return `Rookie loses ${NORMAL_LOSS_SEGMENTS} fuse segment`;
+  }
+  return `You lose ${NORMAL_LOSS_SEGMENTS} fuse segment`;
 }
 
 function formatRoundResultText(round: RoundState, result: RoundResult): string {

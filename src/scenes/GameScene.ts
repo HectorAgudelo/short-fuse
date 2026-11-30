@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { advanceAiTurn, createAiTurnState, type AiTurnState } from "../core/ai";
 import {
   advanceRoundFlow,
+  continueAfterResult,
   createRoundFlowState,
   startMatch,
   type MatchState,
@@ -33,6 +34,7 @@ import { playRoundOutcomeFeedback, playSoundCue } from "./GameAudio";
 import {
   drawActionButtons,
   drawRoundPanels,
+  drawRoundSummary,
   flashPanelBorder,
   showSidePopup,
   updateActionButtons,
@@ -54,19 +56,18 @@ type PendingPopup = {
 
 const INITIAL_SEED = 54321;
 const MILLISECONDS_PER_SECOND = 1000;
+const SUMMARY_INPUT_GUARD_SECONDS = 0.5;
 const CENTER_X = 240;
-const BOMB_BOX_Y = 64;
+const BOMB_BOX_Y = 56;
 const BOMB_BOX_WIDTH = 220;
-const BOMB_BOX_HEIGHT = 92;
-const BOMB_LABEL_Y = 36;
-const BOMB_VALUE_Y = 78;
+const BOMB_BOX_HEIGHT = 84;
+const BOMB_LABEL_Y = 30;
+const BOMB_VALUE_Y = 68;
 const BOMB_BOX_FILL = 0x2c323d;
 const BOMB_ACCENT_HEX = 0xf59e0b;
 const BOMB_ACCENT_TEXT = "#f59e0b";
-const RESULT_BANNER_Y = 372;
-const RESULT_WRAP_WIDTH = 440;
 const TIMER_BAR_X = CENTER_X;
-const TIMER_BAR_Y = 712;
+const TIMER_BAR_Y = 768;
 const TIMER_BAR_WIDTH = 424;
 const TIMER_BAR_HEIGHT = 20;
 const TIMER_BAR_INSET = 2;
@@ -86,6 +87,7 @@ export class GameScene extends Phaser.Scene {
   private actionButtons?: ActionButtonsDisplay;
   private timerBarFill?: Phaser.GameObjects.Rectangle;
   private pendingPopups: PendingPopup[] = [];
+  private summaryElapsedSeconds: number = 0;
 
   constructor() {
     super({ key: "GameScene" });
@@ -106,6 +108,7 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     this.pendingPopups = [];
+    this.summaryElapsedSeconds = 0;
     this.matchState = startMatch();
     this.roundState = startRound(createRng(this.matchSeed));
     this.decisionTimer = createDecisionTimer();
@@ -119,25 +122,28 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     const elapsedSeconds = deltaMs / MILLISECONDS_PER_SECOND;
-    let aiLeftoverSeconds = 0;
-    if (!this.roundFlow.isShowingResult) {
+    if (this.roundFlow.isShowingResult) {
+      this.summaryElapsedSeconds += elapsedSeconds;
+    } else {
       this.updateDecisionTimer(elapsedSeconds);
       this.updateTickSound(elapsedSeconds);
-      aiLeftoverSeconds = this.updateAiTurn(elapsedSeconds);
+      this.updateAiTurn(elapsedSeconds);
     }
-    this.updateRoundFlow(elapsedSeconds, aiLeftoverSeconds);
+    this.updateRoundFlow();
     this.flushPendingPopups();
   }
 
   private renderRoundScreen(): void {
     this.clearRoundScreen();
     this.drawBombCode(this.roundState.code);
-    this.drawRoundResultBanner();
     this.roundDisplay = drawRoundPanels(
       this,
       this.roundState,
       this.matchState.playerFuse,
       this.matchState.aiFuse,
+    );
+    drawRoundSummary(this, this.roundFlow, this.matchState.isMatchOver, () =>
+      this.handleContinue(),
     );
     this.actionButtons = drawActionButtons(
       this,
@@ -187,7 +193,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private updateAiTurn(elapsedSeconds: number): number {
+  private updateAiTurn(elapsedSeconds: number): void {
     const wasRevealed = this.aiTurnState.isHiddenChargeRevealed;
     const previousAiCount = this.roundState.aiCharges.length;
     const step = advanceAiTurn(
@@ -206,39 +212,52 @@ export class GameScene extends Phaser.Scene {
       }
       this.refreshRoundDisplay();
     }
-    return step.leftoverSeconds;
   }
 
-  private updateRoundFlow(
-    elapsedSeconds: number,
-    initialLeftoverSeconds: number,
-  ): void {
+  private updateRoundFlow(): void {
     const step = advanceRoundFlow(
       this.matchState,
       this.roundState,
       this.roundFlow,
       this.aiTurnState.isTurnComplete,
-      elapsedSeconds,
-      initialLeftoverSeconds,
     );
     this.matchState = step.match;
     this.roundState = step.round;
     this.roundFlow = step.flow;
 
     if (step.outcome === "round-resolved") {
+      this.decisionTimer = stopDecisionTimer(this.decisionTimer);
+      this.summaryElapsedSeconds = 0;
       this.renderRoundScreen();
       const cue = getRoundOutcomeCue(this.roundState, this.matchState);
       playRoundOutcomeFeedback(this, cue);
-    } else if (step.outcome === "next-round") {
+    }
+  }
+
+  private handleContinue(): void {
+    if (
+      !this.roundFlow.isShowingResult ||
+      this.summaryElapsedSeconds < SUMMARY_INPUT_GUARD_SECONDS
+    ) {
+      return;
+    }
+
+    const step = continueAfterResult(
+      this.matchState,
+      this.roundState,
+      this.roundFlow,
+    );
+    this.matchState = step.match;
+    this.roundState = step.round;
+    this.roundFlow = step.flow;
+
+    if (step.outcome === "next-round") {
       this.pendingPopups = [];
+      this.summaryElapsedSeconds = 0;
       this.decisionTimer = createDecisionTimer();
       this.tickTimer = createTickTimer(this.roundState);
       this.aiTurnState = createAiTurnState();
       this.renderRoundScreen();
-      if (step.leftoverSeconds > 0) {
-        this.updateDecisionTimer(step.leftoverSeconds);
-        this.updateTickSound(step.leftoverSeconds);
-      }
     } else if (step.outcome === "match-over") {
       this.pendingPopups = [];
       this.scene.start("MatchOverScene", {
@@ -339,28 +358,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private drawRoundResultBanner(): void {
-    if (!this.roundFlow.resultText) {
-      return;
-    }
-    let color = "#facc15";
-    if (this.roundFlow.roundWinner === "player") {
-      color = "#4ade80";
-    } else if (this.roundFlow.roundWinner === "ai") {
-      color = "#f87171";
-    }
-    this.add
-      .text(CENTER_X, RESULT_BANNER_Y, this.roundFlow.resultText, {
-        fontFamily: "Arial",
-        fontSize: "22px",
-        fontStyle: "bold",
-        color,
-        align: "center",
-        wordWrap: { width: RESULT_WRAP_WIDTH },
-      })
-      .setOrigin(0.5);
-  }
-
   private drawTimerBar(): void {
     const fillLeftX = TIMER_BAR_X - TIMER_BAR_WIDTH / 2 + TIMER_BAR_INSET;
     const fillWidth = TIMER_BAR_WIDTH - TIMER_BAR_INSET * 2;
@@ -403,10 +400,18 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.removeAllListeners("keydown-ENTER");
     this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE, true);
     this.input.keyboard?.on("keydown-SPACE", () => {
-      this.handleTakeCharge();
+      if (this.roundFlow.isShowingResult) {
+        this.handleContinue();
+      } else {
+        this.handleTakeCharge();
+      }
     });
     this.input.keyboard?.on("keydown-ENTER", () => {
-      this.handleLockIn();
+      if (this.roundFlow.isShowingResult) {
+        this.handleContinue();
+      } else {
+        this.handleLockIn();
+      }
     });
   }
 

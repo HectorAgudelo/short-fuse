@@ -1,13 +1,14 @@
 import Phaser from "phaser";
 import type { AiTurnState } from "../core/ai";
 import { FUSE_SIZE } from "../core/config";
+import type { RoundFlowState } from "../core/match";
 import type { RoundState } from "../core/round";
 
 export const PANEL_CENTER_X = 240;
 const PANEL_WIDTH = 424;
 const PANEL_HEIGHT = 168;
-export const AI_PANEL_Y = 210;
-export const PLAYER_PANEL_Y = 496;
+export const AI_PANEL_Y = 192;
+export const PLAYER_PANEL_Y = 568;
 const PANEL_LABEL_OFFSET_Y = -62;
 const PANEL_TOTAL_OFFSET_Y = -22;
 const PANEL_CHARGES_OFFSET_Y = 18;
@@ -16,8 +17,22 @@ export const AI_FUSE_Y = AI_PANEL_Y + PANEL_FUSE_OFFSET_Y;
 export const PLAYER_FUSE_Y = PLAYER_PANEL_Y + PANEL_FUSE_OFFSET_Y;
 const CHARGES_WRAP_WIDTH = 396;
 
-const AI_TAUNT_Y = 318;
-const TURN_BANNER_Y = 372;
+const AI_TAUNT_Y = 326;
+const TURN_BANNER_Y = 388;
+
+const SUMMARY_RESULT_Y = 304;
+const SUMMARY_TOTALS_Y = 340;
+const SUMMARY_FUSE_Y = 370;
+const SUMMARY_WRAP_WIDTH = 440;
+const SUMMARY_BUTTON_Y = 432;
+const SUMMARY_BUTTON_WIDTH = 260;
+const SUMMARY_BUTTON_HEIGHT = 62;
+const SUMMARY_NEXT_COLOR = 0x2563eb;
+const SUMMARY_FINAL_COLOR = 0xd97706;
+const SUMMARY_WIN_COLOR = "#4ade80";
+const SUMMARY_LOSS_COLOR = "#f87171";
+const SUMMARY_TIE_COLOR = "#facc15";
+const SUMMARY_TOTALS_COLOR = "#ffffff";
 
 const PLAYER_PANEL_FILL = 0x1e293b;
 const PLAYER_COLOR_HEX = 0x38bdf8;
@@ -45,7 +60,7 @@ const INACTIVE_PANEL_ALPHA = 0.45;
 
 const BUTTON_WIDTH = 204;
 const BUTTON_HEIGHT = 76;
-const BUTTON_Y = 640;
+const BUTTON_Y = 704;
 const TAKE_CHARGE_BUTTON_X = 130;
 const LOCK_IN_BUTTON_X = 350;
 const TAKE_CHARGE_COLOR = 0x2563eb;
@@ -157,13 +172,57 @@ export function updateRoundDisplay(
   display.playerPanel.chargesText.setText(
     `Charges: ${round.playerCharges.join(" + ")}`,
   );
-  const aiDisplay = formatAiDisplay(round, aiTurn.isHiddenChargeRevealed);
+  const isAiRevealed = aiTurn.isHiddenChargeRevealed || isShowingResult;
+  const aiDisplay = formatAiDisplay(round, isAiRevealed);
   display.aiPanel.totalText.setText(`Total: ${aiDisplay.totalText}`);
   display.aiPanel.chargesText.setText(`Charges: ${aiDisplay.chargesText}`);
-  display.aiTauntText.setText(
-    aiTurn.currentTaunt ? `"${aiTurn.currentTaunt}"` : "",
-  );
+  let tauntLabel = "";
+  if (!isShowingResult && aiTurn.currentTaunt) {
+    tauntLabel = `"${aiTurn.currentTaunt}"`;
+  }
+  display.aiTauntText.setText(tauntLabel);
   applyTurnAppearance(display, round.turn, isShowingResult);
+}
+
+// Draws the round summary lines and the continue button between the panels.
+export function drawRoundSummary(
+  scene: Phaser.Scene,
+  flow: RoundFlowState,
+  isMatchOver: boolean,
+  onContinue: () => void,
+): void {
+  if (!flow.isShowingResult) {
+    return;
+  }
+
+  scene.add
+    .text(PANEL_CENTER_X, SUMMARY_RESULT_Y, flow.resultText, {
+      fontFamily: "Arial",
+      fontSize: "21px",
+      fontStyle: "bold",
+      color: getSummaryWinnerColor(flow.roundWinner),
+      align: "center",
+      wordWrap: { width: SUMMARY_WRAP_WIDTH },
+    })
+    .setOrigin(0.5);
+  scene.add
+    .text(PANEL_CENTER_X, SUMMARY_TOTALS_Y, flow.totalsText, {
+      fontFamily: "Arial",
+      fontSize: "19px",
+      fontStyle: "bold",
+      color: SUMMARY_TOTALS_COLOR,
+      align: "center",
+    })
+    .setOrigin(0.5);
+  scene.add
+    .text(PANEL_CENTER_X, SUMMARY_FUSE_Y, flow.fuseText, {
+      fontFamily: "Arial",
+      fontSize: "18px",
+      color: NEUTRAL_TEXT_COLOR,
+      align: "center",
+    })
+    .setOrigin(0.5);
+  drawSummaryButton(scene, isMatchOver, onContinue);
 }
 
 // Draws large touch-friendly action buttons and returns them for state updates.
@@ -512,6 +571,45 @@ function drawFuseRow(
   }
 
   return elements;
+}
+
+function getSummaryWinnerColor(winner: RoundFlowState["roundWinner"]): string {
+  if (winner === "player") {
+    return SUMMARY_WIN_COLOR;
+  }
+  if (winner === "ai") {
+    return SUMMARY_LOSS_COLOR;
+  }
+  return SUMMARY_TIE_COLOR;
+}
+
+function drawSummaryButton(
+  scene: Phaser.Scene,
+  isMatchOver: boolean,
+  onContinue: () => void,
+): void {
+  const label = isMatchOver ? "See result" : "Next round";
+  const fillColor = isMatchOver ? SUMMARY_FINAL_COLOR : SUMMARY_NEXT_COLOR;
+
+  scene.add
+    .rectangle(
+      PANEL_CENTER_X,
+      SUMMARY_BUTTON_Y,
+      SUMMARY_BUTTON_WIDTH,
+      SUMMARY_BUTTON_HEIGHT,
+      fillColor,
+    )
+    .setStrokeStyle(INACTIVE_BORDER_WIDTH, BUTTON_STROKE_COLOR)
+    .setInteractive({ useHandCursor: true })
+    .on("pointerdown", onContinue);
+  scene.add
+    .text(PANEL_CENTER_X, SUMMARY_BUTTON_Y, label, {
+      fontFamily: "Arial",
+      fontSize: "23px",
+      fontStyle: "bold",
+      color: BUTTON_TEXT_COLOR,
+    })
+    .setOrigin(0.5);
 }
 
 function drawButton(
