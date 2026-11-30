@@ -10,6 +10,7 @@ import {
 } from "../core/match";
 import { createRng } from "../core/rng";
 import {
+  compareRoundTotals,
   lockInPlayer,
   startRound,
   takePlayerCharge,
@@ -22,6 +23,11 @@ import {
   getRoundOutcomeCue,
   type TickTimerState,
 } from "../core/sound";
+import {
+  createMatchStats,
+  recordRoundStats,
+  type MatchStats,
+} from "../core/stats";
 import {
   advanceDecisionTimer,
   createDecisionTimer,
@@ -78,6 +84,7 @@ export class GameScene extends Phaser.Scene {
   private matchSeed: number = INITIAL_SEED;
   private hasUsedUrlSeed: boolean = false;
   private matchState!: MatchState;
+  private matchStats!: MatchStats;
   private roundState!: RoundState;
   private decisionTimer!: DecisionTimerState;
   private tickTimer!: TickTimerState;
@@ -110,6 +117,7 @@ export class GameScene extends Phaser.Scene {
     this.pendingPopups = [];
     this.summaryElapsedSeconds = 0;
     this.matchState = startMatch();
+    this.matchStats = createMatchStats();
     this.roundState = startRound(createRng(this.matchSeed));
     this.decisionTimer = createDecisionTimer();
     this.tickTimer = createTickTimer(this.roundState);
@@ -226,6 +234,10 @@ export class GameScene extends Phaser.Scene {
     this.roundFlow = step.flow;
 
     if (step.outcome === "round-resolved") {
+      this.matchStats = recordRoundStats(
+        this.matchStats,
+        compareRoundTotals(this.roundState),
+      );
       this.decisionTimer = stopDecisionTimer(this.decisionTimer);
       this.summaryElapsedSeconds = 0;
       this.renderRoundScreen();
@@ -262,6 +274,9 @@ export class GameScene extends Phaser.Scene {
       this.pendingPopups = [];
       this.scene.start("MatchOverScene", {
         winner: this.matchState.matchWinner,
+        playerFuse: this.matchState.playerFuse,
+        aiFuse: this.matchState.aiFuse,
+        stats: this.matchStats,
       });
     }
   }
