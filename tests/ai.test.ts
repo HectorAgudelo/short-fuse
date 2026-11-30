@@ -31,6 +31,12 @@ describe("shouldRookieTakeCharge", () => {
 });
 
 describe("advanceAiTurn", () => {
+  it("uses 1.5 second delays for Rookie's reveal and each charge", () => {
+    expect(AI_REVEAL_DELAY_SECONDS).toBe(1.5);
+    expect(AI_CHARGE_DELAY_SECONDS).toBe(1.5);
+    expect(createAiTurnState().delayRemainingSeconds).toBe(1.5);
+  });
+
   it("does not advance or reveal the hidden charge during the player turn", () => {
     const round = startRound(createRng(12345));
     const aiTurn = createAiTurnState();
@@ -229,7 +235,9 @@ describe("advanceAiTurn", () => {
 
     const firstChargeStep = advanceAiTurn(waitingForFirstCharge, round, 0.016);
     expect(firstChargeStep.aiTurn.isTurnComplete).toBe(false);
-    expect(firstChargeStep.aiTurn.delayRemainingSeconds).toBe(0.994);
+    expect(firstChargeStep.aiTurn.delayRemainingSeconds).toBe(
+      AI_CHARGE_DELAY_SECONDS - 0.006,
+    );
     expect(firstChargeStep.leftoverSeconds).toBe(0);
 
     const finalRound = {
