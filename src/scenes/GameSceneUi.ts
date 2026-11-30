@@ -34,15 +34,15 @@ const SUMMARY_LOSS_COLOR = "#f87171";
 const SUMMARY_TIE_COLOR = "#facc15";
 const SUMMARY_TOTALS_COLOR = "#ffffff";
 
-const PLAYER_PANEL_FILL = 0x1e293b;
-const PLAYER_COLOR_HEX = 0x38bdf8;
+export const PLAYER_PANEL_FILL = 0x1e293b;
+export const PLAYER_COLOR_HEX = 0x38bdf8;
 const PLAYER_DIM_BORDER_COLOR = 0x1d4ed8;
-const PLAYER_TEXT_COLOR = "#38bdf8";
+export const PLAYER_TEXT_COLOR = "#38bdf8";
 
-const AI_PANEL_FILL = 0x2b2127;
-const AI_COLOR_HEX = 0xfb923c;
+export const AI_PANEL_FILL = 0x2b2127;
+export const AI_COLOR_HEX = 0xfb923c;
 const AI_DIM_BORDER_COLOR = 0x9a3412;
-const AI_TEXT_COLOR = "#fb923c";
+export const AI_TEXT_COLOR = "#fb923c";
 
 const NEUTRAL_TEXT_COLOR = "#cbd5e1";
 const UNLIT_FUSE_COLOR = 0x3f4756;
@@ -536,7 +536,8 @@ function formatAiDisplay(
   };
 }
 
-function drawFuseRow(
+// Draws a labeled 3-segment fuse row in the given side's lit color.
+export function drawFuseRow(
   scene: Phaser.Scene,
   centerX: number,
   centerY: number,
